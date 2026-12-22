@@ -1,0 +1,21 @@
+{
+  "name": "pi-roam-notebook",
+  "version": "0.2.0",
+  "type": "module",
+  "private": true,
+  "repository": "github:lutfikeskin/pi-roam-notebook",
+  "peerDependencies": {
+    "@earendil-works/pi-roam": "^1.10.0"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-roam": "^1.10.0",
+    "typescript": "^5.9.3",
+    "@types/node": "^24",
+    "@types/react": "^19",
+    "@earendil-works/elanor-markdown": "0.3.0"
+  },
+  "scripts": {
+    "check": "tsc",
+    "test": "node --import @earendil-works/pi-roam/v1/testing/register --test *.test.ts"
+  }
+}

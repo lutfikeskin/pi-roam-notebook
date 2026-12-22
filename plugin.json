@@ -1,0 +1,7 @@
+{
+  "name": "local.notebook",
+  "title": "Notebook Studio",
+  "description": "View and edit notebooks in Files. Owners can run, inspect and debug Python on the Pi server.",
+  "version": "0.2.0",
+  "requires": ["pi.files"]
+}

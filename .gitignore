@@ -1,0 +1,6 @@
+node_modules/
+.DS_Store
+.env*
+*.ipynb
+.ipynb_checkpoints/
+*.log
