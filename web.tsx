@@ -11,10 +11,12 @@ import {
 } from "@earendil-works/pi-roam/v1/web/files";
 import { Markdown, CodeBlock } from "@earendil-works/elanor-markdown/react";
 import { useEffect, useEffectEvent, useState } from "react";
+import { messages, type Notice } from "./messages.ts";
+import { useMessages } from "@earendil-works/pi-roam/v1/web";
 import { notebook } from "./plugin.ts";
 import { parse } from "./parse.ts";
 import s from "./view.module.css";
-const messages = notebook.messages({ en: { title: "Notebook" } });
+
 export default defineFacet((_host, self) => {
   self.contribute(Translations, messages.translations);
   fileViewer(self, {
@@ -27,6 +29,7 @@ export default defineFacet((_host, self) => {
 });
 type Book = ReturnType<typeof parse>;
 function Viewer({ file, onStatus }: FileViewerProps) {
+  const { t } = useMessages(messages);
   const ask = useEffectEvent(useAction().overlap);
   const status = useEffectEvent(onStatus);
   const [loaded, set] = useState<{ file: typeof file; book: Book }>();
@@ -35,12 +38,11 @@ function Viewer({ file, onStatus }: FileViewerProps) {
     const { signal } = controller;
     status({ kind: "loading" });
     void ask(async (ctx) => {
-      if (file.size > 128 * 1024 * 1024)
-        throw Error("Notebook önizleme sınırı 128 MiB.");
+      if (file.size > 128 * 1024 * 1024) throw Error(t("tooLarge"));
       const url = await file.url("once", withAbortSignal(signal, ctx));
       const res = await fetch(url, { signal });
-      if (!res.ok) throw Error(`Dosya okunamadı (${res.status}).`);
-      return parse(await res.text());
+      if (!res.ok) throw Error(t("readError", res.status));
+      return parse(await res.text(), t("invalid"));
     }).then((r) => {
       if (signal.aborted) return;
       if (r.kind === "failed") return status({ kind: "failed", text: r.error });
@@ -75,7 +77,8 @@ function Editor({
   const [selected, select] = useState(0);
   const [editing, edit] = useState(false);
   const [folded, fold] = useState(false);
-  const [notice, say] = useState("");
+  const { t } = useMessages(messages);
+  const [notice, say] = useState<Notice>();
   const history = useRef<Cell[][]>([]);
   const [busy, busySet] = useState(false);
   const runtime = useKernel(path, cells, set);
@@ -96,7 +99,7 @@ function Editor({
     set(next);
     select(Math.max(0, index));
     edit(writing);
-    say("");
+    say(undefined);
   }
   function insert(kind: string) {
     const i = Math.min(selected + 1, cells.length);
@@ -119,18 +122,18 @@ function Editor({
         await stream.write(blob);
         await stream.close();
         mark(cells);
-        say("Kaydedildi: " + handle.name);
+        say(messages.message("saved", handle.name));
       } else {
         const a = document.createElement("a");
         a.href = URL.createObjectURL(blob);
         a.download = filename;
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 30000);
-        say("İndirme istendi. Açık dosya değişmedi.");
+        say(messages.message("downloaded"));
       }
     } catch (e) {
       if ((e as Error).name !== "AbortError")
-        say("Kaydedilemedi. İndir seçeneğini deneyin.");
+        say(messages.message("saveError"));
     } finally {
       busySet(false);
     }
@@ -156,10 +159,10 @@ function Editor({
       {runtime.panel}
       <fieldset disabled={runtime.busy} className={s.body}>
         <div className={s.bar}>
-          <button onClick={() => insert("code")}>＋ Kod</button>
-          <button onClick={() => insert("markdown")}>＋ Markdown</button>
+          <button onClick={() => insert("code")}>＋ {t("code")}</button>
+          <button onClick={() => insert("markdown")}>＋ {t("markdown")}</button>
           <button
-            title="Son düzenlemeyi geri al"
+            title={t("undo")}
             disabled={!history.current.length}
             onClick={() => {
               const prev = history.current.pop();
@@ -167,46 +170,41 @@ function Editor({
                 set(prev);
                 select(Math.min(selected, Math.max(0, prev.length - 1)));
                 edit(false);
-                say("");
+                say(undefined);
               }
             }}
           >
             ↶
           </button>
           <button onClick={() => fold(!folded)}>
-            {folded ? "Çıktıları aç" : "Çıktıları gizle"}
+            {folded ? t("expand") : t("collapse")}
           </button>
           <button disabled={busy} onClick={() => save()}>
-            Farklı kaydet
+            {t("saveAs")}
           </button>
           <button disabled={busy} onClick={() => save(true)}>
-            İndir
+            {t("download")}
           </button>
           {path.startsWith("/") && (
             <a
-              title="Bu cihazdaki diskte kayıtlı dosyayı aç"
+              title={t("openDisk")}
               href={
                 "vscode://file" +
                 path.split("/").map(encodeURIComponent).join("/")
               }
               onClick={(e) => {
-                if (
-                  dirty &&
-                  !window.confirm(
-                    "Yalnızca diskteki dosya açılacak. Paneldeki değişiklikler aktarılmaz. Devam edilsin mi?",
-                  )
-                )
+                if (dirty && !window.confirm(t("confirmDisk")))
                   e.preventDefault();
               }}
             >
-              VS Code’da aç ↗
+              {t("openVS")} ↗
             </a>
           )}
         </div>
         <div className={s.head}>
-          {dirty ? "● Değiştirildi · " : ""}
-          {book.lang} · {cells.length} hücre ·{" "}
-          {notice || "Düzenlemek için çift tıkla"}
+          {dirty ? `● ${t("changed")} · ` : ""}
+          {book.lang} · {t("count", cells.length)} ·{" "}
+          {notice ? t.render(notice) : t("hint")}
         </div>
         {cells.map((c, i) => {
           const active = i === selected,
@@ -228,16 +226,18 @@ function Editor({
                 {c.kind === "code" && runtime.ready && (
                   <>
                     <button title="Shift+Enter" onClick={() => runtime.run(i)}>
-                      ▷ Run Cell
+                      ▷ {t("run")}
                     </button>
-                    <button onClick={() => runtime.run(i, true)}>Debug</button>
+                    <button onClick={() => runtime.run(i, true)}>
+                      {t("debug")}
+                    </button>
                   </>
                 )}
                 <code>
                   {c.kind === "code" ? `[${c.count}] ${book.lang}` : c.kind}
                 </code>
                 <button
-                  title="Yukarı taşı"
+                  title={t("up")}
                   disabled={!i}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -247,7 +247,7 @@ function Editor({
                   ↑
                 </button>
                 <button
-                  title="Aşağı taşı"
+                  title={t("down")}
                   disabled={i === cells.length - 1}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -264,7 +264,7 @@ function Editor({
                     edit(!writing);
                   }}
                 >
-                  {writing ? "Bitti" : "Düzenle"}
+                  {writing ? t("done") : t("edit")}
                 </button>
                 <button
                   onClick={(e) => {
@@ -275,7 +275,7 @@ function Editor({
                     );
                   }}
                 >
-                  Sil
+                  {t("remove")}
                 </button>
               </div>
               {writing ? (
@@ -291,7 +291,7 @@ function Editor({
                           )
                         }
                       >
-                        Öneriler · Ctrl+Space
+                        {t("suggest")} · Ctrl+Space
                       </button>
                       <button
                         onClick={(e) =>
@@ -303,13 +303,13 @@ function Editor({
                           )
                         }
                       >
-                        Yardım · F1
+                        {t("help")} · F1
                       </button>
                     </div>
                   )}
                   <textarea
                     autoFocus
-                    aria-label={"Hücre " + (i + 1)}
+                    aria-label={t("cell", i + 1)}
                     rows={Math.min(
                       30,
                       Math.max(3, c.source.split("\n").length + 1),
@@ -377,18 +377,18 @@ function Editor({
               )}
               {!folded && c.outputs.length > 0 && (
                 <details open className={s.out}>
-                  <summary>Çıktı</summary>
+                  <summary>{t("output")}</summary>
                   {c.outputs.map((o, j) =>
                     o.mime ? (
                       <img
                         key={j}
                         loading="lazy"
-                        alt="Hücre çıktısı"
+                        alt={t("image")}
                         src={`data:${o.mime};base64,${o.data}`}
                       />
                     ) : (
                       <pre key={j} className={o.error ? s.error : undefined}>
-                        {o.text}
+                        {o.text || t("noPreview")}
                       </pre>
                     ),
                   )}

@@ -17,6 +17,7 @@ test("owner only kernel over Pi RPC", async (t) => {
     "contract.ts",
     "server.ts",
     "bridge.ts",
+    "messages.ts",
     "web.tsx",
     "runtime.tsx",
     "parse.ts",

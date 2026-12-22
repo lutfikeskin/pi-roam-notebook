@@ -23,9 +23,7 @@ function output(o: any) {
         : "");
   return {
     error: error || o?.name === "stderr",
-    text:
-      text.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "") ||
-      "Bu çıktı için metin veya görsel önizlemesi yok.",
+    text: text.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, ""),
   };
 }
 export function cell(c: any) {
@@ -42,7 +40,10 @@ export function cell(c: any) {
       : [],
   };
 }
-export function parse(raw: string) {
+export function parse(
+  raw: string,
+  invalid = "Invalid Jupyter notebook (expected nbformat 4).",
+) {
   try {
     const n = JSON.parse(raw.replace(/^\uFEFF/, ""));
     if (!Array.isArray(n.cells)) throw Error();
@@ -52,9 +53,7 @@ export function parse(raw: string) {
       "python";
     return { original: n, lang, cells: (n.cells as unknown[]).map(cell) };
   } catch {
-    throw Error(
-      "Geçerli bir Jupyter notebook dosyası değil (nbformat 4 bekleniyor).",
-    );
+    throw Error(invalid);
   }
 }
 export type Cell = ReturnType<typeof cell>;

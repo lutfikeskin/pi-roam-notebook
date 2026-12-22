@@ -1,8 +1,36 @@
+import { messages, type Notice } from "./messages.ts";
+import { useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useAction, useHeld, useMe } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useRef, useState } from "react";
 import { Kernel } from "./contract.ts";
 import { cell, type Cell } from "./parse.ts";
 import s from "./view.module.css";
+function errorNotice(error: string): Notice | string {
+  switch (error) {
+    case "Kernel busy":
+      return messages.message("busy");
+    case "Kernel expired. Restart it.":
+      return messages.message("expired");
+    case "Kernel timed out":
+      return messages.message("timeout");
+    case "Python bridge unavailable. Check python3, jupyter_client and PI_NOTEBOOK_PYTHON.":
+      return messages.message("bridge");
+    case "Output too large":
+      return messages.message("large");
+    case "Notebook folder not on Pi server":
+      return messages.message("folder");
+    case "Unknown Python kernel":
+      return messages.message("unknown");
+    case "Start kernel first":
+      return messages.message("startFirst");
+    case "No completion reply":
+      return messages.message("noReply");
+    case "Kernel stopped":
+      return messages.message("stopped");
+    default:
+      return error;
+  }
+}
 const nothing = [] as const;
 const clean = (text: string) => text.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "");
 export function useKernel(
@@ -10,6 +38,7 @@ export function useKernel(
   cells: Cell[],
   update: import("react").Dispatch<import("react").SetStateAction<Cell[]>>,
 ) {
+  const { t } = useMessages(messages);
   const me = useMe();
   const owner = me?.kind === "person" && me.owner;
   const [id] = useState(() => crypto.randomUUID());
@@ -20,7 +49,7 @@ export function useKernel(
     [kernel, choose] = useState("");
   const [ready, connected] = useState(false),
     [busy, working] = useState(false);
-  const [state, status] = useState(""),
+  const [state, status] = useState<Notice | string>(""),
     [log, show] = useState("");
   const [paused, pause] = useState(false),
     [input, write] = useState("");
@@ -40,7 +69,7 @@ export function useKernel(
     [],
   );
   async function send(op: string, args = {}) {
-    if (!api) throw Error("Kernel bağlantısı yok");
+    if (!api) throw Error(t("offline"));
     const result = await action.overlap((ctx) =>
       api.request({ body: JSON.stringify({ op, ...args }) }, ctx),
     );
@@ -65,7 +94,7 @@ export function useKernel(
       });
     } catch (e) {
       if (ticket === epoch.current) {
-        status((e as Error).message);
+        status(errorNotice((e as Error).message));
         connected(false);
       }
     } finally {
@@ -84,10 +113,10 @@ export function useKernel(
     pause(false);
     working(true);
     connected(false);
-    status("Kapanıyor…");
+    status(messages.message("closing"));
     void send("stop")
       .then(
-        () => status("Durduruldu"),
+        () => status(messages.message("stopped")),
         (e) => status(e.message),
       )
       .finally(() => {
@@ -96,30 +125,18 @@ export function useKernel(
       });
   }
   function start() {
-    if (
-      !kernel ||
-      !window.confirm(
-        `Pi sunucusunda ${kernel} başlatılsın mı?\n${path}\nYalnızca güvendiğiniz yerel dosyaları çalıştırın. Kod ve klasördeki modüller hesabınızın dosyalarına ve ağına erişebilir. Uzaktaki dosyalar desteklenmez. Önceki kernel kapanır.`,
-      )
-    )
-      return;
+    if (!kernel || !window.confirm(t("confirmStart", kernel, path))) return;
     void job(async (ask) => {
       connected(false);
       show("");
       await ask("start", { kernel, path });
       connected(true);
-      status("Hazır");
+      status(messages.message("ready"));
     });
   }
   function run(index?: number, debug = false) {
     if (!ready || busy) return;
-    if (
-      index === undefined &&
-      !window.confirm(
-        "Tüm kod hücreleri Pi sunucusunda sırayla çalışacak. Devam edilsin mi?",
-      )
-    )
-      return;
+    if (index === undefined && !window.confirm(t("confirmRun"))) return;
     void job(async (ask) => {
       let next = cells;
       let trace = "";
@@ -131,7 +148,7 @@ export function useKernel(
           (index !== undefined && i !== index)
         )
           continue;
-        status(`Hücre ${i + 1} çalışıyor…`);
+        status(messages.message("running", i + 1));
         let r = await ask(debug ? "debug" : "run", { code: c.source });
         let outputs: any[] = [];
         while (true) {
@@ -154,21 +171,21 @@ export function useKernel(
           if (r.done) break;
           if (r.paused) {
             pause(true);
-            status("Debug · Duraklatıldı");
+            status(messages.message("paused"));
             const command = await new Promise<string>((resolve) => {
               resume.current = resolve;
             });
             pause(false);
-            status("Debug…");
+            status(messages.message("debugging"));
             r = await ask("debugCommand", { command });
           } else r = await ask("poll");
         }
         if (r.failed) {
-          status(`Hücre ${i + 1} hata verdi`);
+          status(messages.message("failed", i + 1));
           return;
         }
       }
-      status("Tamamlandı");
+      status(messages.message("completed"));
     });
   }
   function assist(area: HTMLTextAreaElement, i: number, inspect = false) {
@@ -178,7 +195,7 @@ export function useKernel(
     void job(async (ask) => {
       const r = await ask(inspect ? "inspect" : "complete", { code, pos });
       if (!area.isConnected || area.value !== code) return;
-      status("Hazır");
+      status(messages.message("ready"));
       const points = Array.from(code);
       hint({
         items: r.matches,
@@ -217,16 +234,16 @@ export function useKernel(
               const r = await ask("list");
               list(r.kernels);
               if (!ready) choose(r.kernels[0] || "");
-              status(r.kernels.length ? "" : "Python kernel bulunamadı");
+              status(r.kernels.length ? "" : messages.message("none"));
             })
           }
         >
-          Kernel seç
+          {t("select")}
         </button>
         {kernels.length > 0 && (
           <>
             <select
-              aria-label="Python kernel"
+              aria-label={t("python")}
               disabled={busy || ready}
               value={kernel}
               onChange={(e) => choose(e.target.value)}
@@ -236,17 +253,19 @@ export function useKernel(
               ))}
             </select>
             <button disabled={busy} onClick={start}>
-              {ready ? "Yeniden başlat" : "Başlat"}
+              {ready ? t("restart") : t("start")}
             </button>
           </>
         )}
         <button disabled={!ready || busy} onClick={() => run()}>
-          ▷ Run All
+          ▷ {t("runAll")}
         </button>
         <button disabled={!busy && !ready} onClick={stop}>
-          ■ Kapat
+          ■ {t("shutdown")}
         </button>
-        <span role="status">{state}</span>
+        <span role="status">
+          {typeof state === "string" ? state : t.render(state)}
+        </span>
       </div>
       {(paused || log) && (
         <div className={s.debug}>
@@ -254,11 +273,11 @@ export function useKernel(
           {paused ? (
             <div className={s.bar}>
               {Object.entries({
-                n: "Next",
-                s: "Step in",
-                c: "Continue",
-                where: "Stack",
-                q: "Quit",
+                n: t("next"),
+                s: t("step"),
+                c: t("resume"),
+                where: t("stack"),
+                q: t("quit"),
               }).map(([k, v]) => (
                 <button key={k} onClick={() => command(k)}>
                   {v}
@@ -266,7 +285,7 @@ export function useKernel(
               ))}
               <input
                 aria-label="Pdb"
-                placeholder="p x veya b 5"
+                placeholder={t("command")}
                 value={input}
                 onChange={(e) => write(e.target.value)}
                 onKeyDown={(e) => {
@@ -276,19 +295,21 @@ export function useKernel(
               />
             </div>
           ) : (
-            <button onClick={() => show("")}>Kapat</button>
+            <button onClick={() => show("")}>{t("close")}</button>
           )}
         </div>
       )}
       {help && (
         <div className={s.debug}>
-          <button onClick={() => hint(null)}>×</button>
+          <button aria-label={t("close")} onClick={() => hint(null)}>
+            ×
+          </button>
           {help.items.map((v, i) => (
             <button key={i} onClick={() => help.insert(v)}>
               {v}
             </button>
           ))}
-          <pre>{help.doc || (!help.items.length ? "Sonuç yok" : "")}</pre>
+          <pre>{help.doc || (!help.items.length ? t("empty") : "")}</pre>
         </div>
       )}
     </>
