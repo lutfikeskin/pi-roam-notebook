@@ -69,6 +69,9 @@ def request(r):
         client.wait_for_ready(timeout=20)
         return dict(ready=True)
     if not client: raise RuntimeError('Start kernel first')
+    if op=='interrupt' and pending and not waiting:
+        km.interrupt_kernel()
+        return poll()
     if op=='debugCommand' and waiting:
         cmd=r['command']
         if cmd not in ('n','s','c','q','where','args','p locals().keys()') and not cmd.startswith(('p ','b ')): raise ValueError('Unknown debugger command')

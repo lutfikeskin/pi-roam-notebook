@@ -2,6 +2,16 @@ import { notebook } from "./plugin.ts";
 // First catalog = fallback. Keep the same keys and function signatures in every locale.
 export const messages = notebook.messages({
   en: {
+    interrupt: "Interrupt kernel",
+    opened: "Sent to VS Code",
+    missing:
+      "Notebook not found on the Pi server. Download it to open it locally.",
+    unavailable:
+      "Could not launch VS Code on the Pi server. Check that it is installed.",
+    duplicate: "Duplicate cell",
+    clear: "Clear all outputs",
+    cancel: "Cancel",
+    accept: "Continue",
     title: "Notebook",
     tooLarge: "Notebook previews are limited to 128 MiB.",
     invalid: "Invalid notebook. Expected Jupyter nbformat 4.",
@@ -75,6 +85,15 @@ export const messages = notebook.messages({
       `Start ${kernel} on the Pi server?\n${path}\nOnly run trusted local files. Code and modules in this folder can access your account's files and network. Remote files are not supported. The previous kernel will shut down.`,
   },
   tr: {
+    interrupt: "Kerneli kes",
+    opened: "VS Code’a gönderildi",
+    missing:
+      "Notebook Pi sunucusunda bulunamadı. Yerel olarak açmak için indirin.",
+    unavailable: "VS Code Pi sunucusunda açılamadı. Kurulumu kontrol edin.",
+    duplicate: "Hücreyi çoğalt",
+    clear: "Tüm çıktıları temizle",
+    cancel: "İptal",
+    accept: "Devam et",
     title: "Notebook",
     tooLarge: "Notebook önizleme sınırı 128 MiB.",
     invalid: "Geçersiz notebook. Jupyter nbformat 4 bekleniyor.",

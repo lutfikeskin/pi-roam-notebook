@@ -1,9 +1,10 @@
+import { Tool } from "./controls.tsx";
 import { messages, type Notice } from "./messages.ts";
 import { useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useAction, useHeld, useMe } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useRef, useState } from "react";
 import { Kernel } from "./contract.ts";
-import { cell, type Cell } from "./parse.ts";
+import { newId, cell, type Cell } from "./parse.ts";
 import s from "./view.module.css";
 function errorNotice(error: string): Notice | string {
   switch (error) {
@@ -39,12 +40,30 @@ export function useKernel(
   update: import("react").Dispatch<import("react").SetStateAction<Cell[]>>,
 ) {
   const { t } = useMessages(messages);
+  const interrupted = useRef(false);
+  const stopSequence = useRef(false);
+  const [running, markRunning] = useState<number>();
+  const [prompt, askUser] = useState<{ text: string; accept: () => void }>();
+  function confirmAction(text: string, accept: () => void) {
+    askUser({ text, accept });
+  }
+  async function openVS() {
+    const r = await send("openVS", { path });
+    return messages.message(
+      r.result === "opened"
+        ? "opened"
+        : r.result === "missing"
+          ? "missing"
+          : "unavailable",
+    );
+  }
   const me = useMe();
   const owner = me?.kind === "person" && me.owner;
-  const [id] = useState(() => crypto.randomUUID());
+  const [id] = useState(() => newId());
   const hold = useHeld(Kernel, owner ? { id } : undefined, nothing);
   const api = hold.kind === "ready" ? hold.held.plain : undefined;
   const action = useAction(api);
+  const [candidate, pick] = useState<string>();
   const [kernels, list] = useState<string[]>([]),
     [kernel, choose] = useState("");
   const [ready, connected] = useState(false),
@@ -100,12 +119,14 @@ export function useKernel(
     } finally {
       if (ticket === epoch.current) {
         locked.current = false;
+        markRunning(undefined);
         working(false);
         pause(false);
       }
     }
   }
   function stop() {
+    pick(undefined);
     epoch.current++;
     resume.current?.("q");
     resume.current = null;
@@ -120,24 +141,67 @@ export function useKernel(
         (e) => status(e.message),
       )
       .finally(() => {
+        markRunning(undefined);
         working(false);
         locked.current = false;
       });
   }
-  function start() {
-    if (!kernel || !window.confirm(t("confirmStart", kernel, path))) return;
+  type Intent = { index?: number; debug: boolean };
+  function discover(intent?: Intent) {
     void job(async (ask) => {
-      connected(false);
-      show("");
-      await ask("start", { kernel, path });
-      connected(true);
-      status(messages.message("ready"));
+      const r = await ask("list");
+      list(r.kernels);
+      const first = r.kernels[0];
+      choose(first || "");
+      status(first ? "" : messages.message("none"));
+      if (first && intent) start(first, intent);
     });
   }
+  function start(name: string, intent?: Intent) {
+    if (!name) return;
+    const operation = intent
+      ? intent.index === undefined
+        ? t("confirmRun")
+        : `${t(intent.debug ? "debug" : "run")} · ${t("cell", intent.index + 1)}`
+      : "";
+    confirmAction(
+      [t("confirmStart", name, path), operation].filter(Boolean).join("\n"),
+      () => execute(intent, name),
+    );
+  }
   function run(index?: number, debug = false) {
-    if (!ready || busy) return;
-    if (index === undefined && !window.confirm(t("confirmRun"))) return;
+    if (busy || prompt) return;
+    if (candidate !== undefined) {
+      start(candidate, { index, debug });
+      return;
+    }
+    const intent = { index, debug };
+    if (!ready) {
+      if (kernel) start(kernel, intent);
+      else discover(intent);
+      return;
+    }
+    if (index === undefined) {
+      confirmAction(t("confirmRun"), () => execute(intent));
+      return;
+    }
+    execute(intent);
+  }
+  function execute(intent?: Intent, launch?: string) {
+    interrupted.current = false;
+    stopSequence.current = false;
     void job(async (ask) => {
+      if (launch) {
+        connected(false);
+        show("");
+        await ask("start", { kernel: launch, path });
+        pick(undefined);
+        choose(launch);
+        connected(true);
+        status(messages.message("ready"));
+      }
+      if (!intent) return;
+      const { index, debug } = intent;
       let next = cells;
       let trace = "";
       show("");
@@ -148,6 +212,7 @@ export function useKernel(
           (index !== undefined && i !== index)
         )
           continue;
+        markRunning(i);
         status(messages.message("running", i + 1));
         let r = await ask(debug ? "debug" : "run", { code: c.source });
         let outputs: any[] = [];
@@ -158,7 +223,7 @@ export function useKernel(
             if (debug) trace += o.text || o.traceback?.join("\n") || "";
           }
           if (debug) show(clean(trace.slice(-6000)));
-          else if (r.done) {
+          else if (r.done || r.outputs.length) {
             next = next.slice();
             next[i] = cell({
               ...c.original,
@@ -178,7 +243,14 @@ export function useKernel(
             pause(false);
             status(messages.message("debugging"));
             r = await ask("debugCommand", { command });
+          } else if (interrupted.current) {
+            interrupted.current = false;
+            r = await ask("interrupt");
           } else r = await ask("poll");
+        }
+        if (stopSequence.current) {
+          status(messages.message("stopped"));
+          return;
         }
         if (r.failed) {
           status(messages.message("failed", i + 1));
@@ -224,49 +296,97 @@ export function useKernel(
     resume.current = null;
     write("");
   }
+  const controls = owner ? (
+    <>
+      <Tool
+        icon="all"
+        label={t("runAll")}
+        text={t("runAll")}
+        disabled={busy || !api}
+        onClick={() => run()}
+      />
+      {running !== undefined && !paused && (
+        <Tool
+          icon="stop"
+          label={t("interrupt")}
+          text={t("interrupt")}
+          onClick={() => {
+            stopSequence.current = true;
+            interrupted.current = true;
+          }}
+        />
+      )}
+      {(busy || ready) && (
+        <Tool icon="shutdown" label={t("shutdown")} onClick={stop} />
+      )}
+      {ready && (
+        <Tool
+          icon="restart"
+          label={t("restart")}
+          disabled={busy}
+          onClick={() => start(kernel)}
+        />
+      )}
+    </>
+  ) : null;
+  const picker = owner ? (
+    <div className={s.picker}>
+      {!kernels.length || (ready && candidate === undefined) ? (
+        <Tool
+          icon="kernel"
+          label={t("select")}
+          text={ready ? kernel : t("select")}
+          disabled={busy || !api}
+          data-ready={ready}
+          onClick={() => (ready ? pick(kernel) : discover())}
+        />
+      ) : (
+        <>
+          <select
+            aria-label={t("python")}
+            disabled={busy}
+            value={candidate ?? kernel}
+            onChange={(e) =>
+              ready ? pick(e.target.value) : choose(e.target.value)
+            }
+          >
+            {kernels.map((k) => (
+              <option key={k}>{k}</option>
+            ))}
+          </select>
+          <Tool
+            icon="play"
+            label={t("start")}
+            text={t("start")}
+            disabled={busy}
+            onClick={() => start(candidate ?? kernel)}
+          />
+          {ready && (
+            <button onClick={() => pick(undefined)}>{t("cancel")}</button>
+          )}
+        </>
+      )}
+    </div>
+  ) : null;
   const panel = owner ? (
     <>
-      <div className={s.bar}>
-        <button
-          disabled={busy || !api}
-          onClick={() =>
-            job(async (ask) => {
-              const r = await ask("list");
-              list(r.kernels);
-              if (!ready) choose(r.kernels[0] || "");
-              status(r.kernels.length ? "" : messages.message("none"));
-            })
-          }
-        >
-          {t("select")}
-        </button>
-        {kernels.length > 0 && (
-          <>
-            <select
-              aria-label={t("python")}
-              disabled={busy || ready}
-              value={kernel}
-              onChange={(e) => choose(e.target.value)}
+      {prompt && (
+        <div role="alertdialog" className={s.prompt}>
+          {prompt.text}
+          <div className={s.bar}>
+            <button onClick={() => askUser(undefined)}>{t("cancel")}</button>
+            <button
+              disabled={busy}
+              onClick={() => {
+                askUser(undefined);
+                prompt.accept();
+              }}
             >
-              {kernels.map((k) => (
-                <option key={k}>{k}</option>
-              ))}
-            </select>
-            <button disabled={busy} onClick={start}>
-              {ready ? t("restart") : t("start")}
+              {t("accept")}
             </button>
-          </>
-        )}
-        <button disabled={!ready || busy} onClick={() => run()}>
-          ▷ {t("runAll")}
-        </button>
-        <button disabled={!busy && !ready} onClick={stop}>
-          ■ {t("shutdown")}
-        </button>
-        <span role="status">
-          {typeof state === "string" ? state : t.render(state)}
-        </span>
-      </div>
+          </div>
+        </div>
+      )}
       {(paused || log) && (
         <div className={s.debug}>
           <pre>{log}</pre>
@@ -314,5 +434,21 @@ export function useKernel(
       )}
     </>
   ) : null;
-  return { busy, ready, run, assist, panel, clear: () => hint(null) };
+  return {
+    confirming: !!prompt,
+    owner,
+    available: !!api,
+    openVS,
+    confirmAction,
+    controls,
+    picker,
+    running,
+    state: typeof state === "string" ? state : t.render(state),
+    busy,
+    ready,
+    run,
+    assist,
+    panel,
+    clear: () => hint(null),
+  };
 }

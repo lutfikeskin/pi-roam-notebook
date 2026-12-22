@@ -48,6 +48,12 @@ test(
         (await run("run", { code: "print('a'*1900000)" })).text,
         /Output truncated/,
       );
+      const pending = await ask("run", {
+        code: "import time; print('started',flush=True); time.sleep(10)",
+      });
+      assert.match(pending.outputs[0].text, /started/);
+      assert.ok((await run("interrupt")).failed);
+      assert.equal((await run("run", { code: "roam_test_var" })).text, "40");
       const start = await run("debug", { code: "x=123\ny=x+1\nprint(y)" });
       assert.ok(start.paused, JSON.stringify(start));
       const cmd = (command: string) => run("debugCommand", { command });

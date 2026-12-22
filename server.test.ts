@@ -16,6 +16,8 @@ test("owner only kernel over Pi RPC", async (t) => {
     "plugin.ts",
     "contract.ts",
     "server.ts",
+    "desktop.ts",
+    "controls.tsx",
     "bridge.ts",
     "messages.ts",
     "web.tsx",
@@ -44,6 +46,10 @@ test("owner only kernel over Pi RPC", async (t) => {
       assert.ok(!r.error, r.error);
       return r;
     }
+    assert.equal(
+      (await ask("openVS", { path: "../missing.ipynb" })).result,
+      "missing",
+    );
     const kernel = (await ask("list")).kernels[0];
     assert.ok(kernel);
     assert.ok(

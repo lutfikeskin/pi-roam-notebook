@@ -1,3 +1,4 @@
+import { openNotebook } from "./desktop.ts";
 import { defineFacet } from "@earendil-works/pi-roam/v1";
 import { admitOwner } from "@earendil-works/pi-roam/v1/server";
 import { spawn } from "node:child_process";
@@ -41,7 +42,9 @@ function session() {
     respond = undefined;
   }
   async function request(body: string) {
-    const { op } = JSON.parse(body);
+    const { op, path } = JSON.parse(body);
+    if (op === "openVS")
+      return JSON.stringify({ result: await openNotebook(path) });
     if (op === "stop") {
       close();
       return "{}";

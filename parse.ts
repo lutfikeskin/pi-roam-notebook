@@ -1,3 +1,9 @@
+// getRandomValues is available even when the embedded viewer lacks randomUUID.
+export function newId() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+}
 export function str(v: unknown): string {
   return typeof v === "string"
     ? v
@@ -21,7 +27,10 @@ function output(o: any) {
       (d["application/json"] != null
         ? JSON.stringify(d["application/json"], null, 2)
         : "");
+  const html = str(d["text/html"]);
   return {
+    table:
+      html.length <= 1_000_000 && /<table[\s>]/i.test(html) ? html : undefined,
     error: error || o?.name === "stderr",
     text: text.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, ""),
   };
@@ -63,7 +72,7 @@ export function add(kind: string, minor: number) {
     cell_type: kind,
     source: "",
     metadata: {},
-    ...(minor >= 5 ? { id: crypto.randomUUID() } : {}),
+    ...(minor >= 5 ? { id: newId() } : {}),
     ...(kind === "code" ? { execution_count: null, outputs: [] } : {}),
   });
 }
