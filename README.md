@@ -4,10 +4,10 @@ A Files panel plugin for Jupyter notebooks. Open `.ipynb` (or `.ipyb`) to browse
 
 ## Install
 
-Use **Plugins → Add plugin** with the Git source `git:github.com/lutfikeskin/pi-roam-notebook@v0.2.1` or run:
+Use **Plugins → Add plugin** with the Git source `git:github.com/lutfikeskin/pi-roam-notebook@v0.3.0` or run:
 
 ```sh
-pi-roam plugin install git:github.com/lutfikeskin/pi-roam-notebook@v0.2.1
+pi-roam plugin install git:github.com/lutfikeskin/pi-roam-notebook@v0.3.0
 ```
 
 Requires Pi Roam 1.10 or compatible 1.x with `pi.files`. Plugin ID: `local.notebook`. If you have a development copy, use only one source at a time. Inspect the code before installing: Pi plugins run on your server.
